@@ -29,7 +29,6 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-          
 
       # 3. Verify AWS identity
       - name: Verify AWS Identity
@@ -59,7 +58,7 @@ jobs:
       - name: Get EC2 Public IP
         run: |
           EC2_IP=$(terraform output -raw ec2_public_ip)
-          echo "EC2_HOST=$EC2_IP" >> $GITHUB_ENV
+          echo "EC2_HOST=$EC2_IP" >> "$GITHUB_ENV"
 
       # 10. Install Node.js
       - name: Setup Node.js
@@ -82,15 +81,15 @@ jobs:
       # 13. Prepare build files
       - name: Prepare Angular Build
         run: |
-          DIST_DIR=$(find frontend/dist \
+          INDEX_FILE=$(find frontend/dist \
             -type f -name index.html -print -quit)
 
-          if [ -z "$DIST_DIR" ]; then
+          if [ -z "$INDEX_FILE" ]; then
             echo "Angular index.html not found"
             exit 1
           fi
 
-          BUILD_DIR=$(dirname "$DIST_DIR")
+          BUILD_DIR=$(dirname "$INDEX_FILE")
 
           tar -czf angular-dist.tar.gz \
             -C "$BUILD_DIR" .
@@ -98,27 +97,30 @@ jobs:
       # 14. Configure SSH private key
       - name: Configure SSH
         env:
-          EC2_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          EC2_KEY_B64: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
-          printf '%s\n' "$EC2_PRIVATE_KEY" \
-            > ~/.ssh/ec2_key
+          echo "$EC2_KEY_B64" | base64 -d > ~/.ssh/ec2_key
 
           chmod 600 ~/.ssh/ec2_key
 
-          ssh-keyscan -H "$EC2_HOST" \
-            >> ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/ec2_key > /dev/null
 
-      # 15. Copy build to EC2
+      # 15. Add EC2 host key
+      - name: Add EC2 to known hosts
+        run: |
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      # 16. Copy build to EC2
       - name: Copy Angular Build
         run: |
           scp -i ~/.ssh/ec2_key \
             angular-dist.tar.gz \
             ec2-user@$EC2_HOST:/tmp/angular-dist.tar.gz
 
-      # 16. Deploy on EC2
+      # 17. Deploy on EC2
       - name: Deploy to EC2
         run: |
           ssh -i ~/.ssh/ec2_key \
@@ -141,7 +143,7 @@ jobs:
 
           EOF
 
-      # 17. Deployment URL
+      # 18. Deployment URL
       - name: Deployment Complete
         run: |
           echo "Angular deployment successful"
